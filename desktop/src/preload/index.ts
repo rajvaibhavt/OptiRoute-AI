@@ -45,6 +45,24 @@ interface SavedRoute {
   optimizedGeometry: [number, number][]
 }
 
+interface RouteHistoryLocation {
+  name: string
+  x: number
+  y: number
+}
+
+interface RouteHistoryEntry {
+  id: string
+  optimizedAt: string
+  warehouse: RouteHistoryLocation
+  locations: RouteHistoryLocation[]
+  optimizedRoute: string[]
+  optimizedDistance: number
+  optimizedDuration: number
+  originalDistance: number
+  optimizedGeometry: [number, number][]
+}
+
 const api = {
   optimizeRoute: (
     request: RouteOptimizationRequest
@@ -64,7 +82,13 @@ const api = {
     ipcRenderer.invoke('saved-routes:save', route) as Promise<SavedRoute[]>,
 
   deleteSavedRoute: (id: string): Promise<SavedRoute[]> =>
-    ipcRenderer.invoke('saved-routes:delete', id) as Promise<SavedRoute[]>
+    ipcRenderer.invoke('saved-routes:delete', id) as Promise<SavedRoute[]>,
+
+  getRouteHistory: (): Promise<RouteHistoryEntry[]> =>
+  ipcRenderer.invoke('route-history:list') as Promise<RouteHistoryEntry[]>,
+
+deleteRouteHistory: (id: string): Promise<RouteHistoryEntry[]> =>
+  ipcRenderer.invoke('route-history:delete', id) as Promise<RouteHistoryEntry[]>
 
 }
 

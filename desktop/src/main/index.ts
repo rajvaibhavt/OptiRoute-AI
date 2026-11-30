@@ -1,8 +1,8 @@
 
 
-
 import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join, dirname } from 'path'
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'child_process'
 import { existsSync } from 'fs'
 import { readFile, writeFile, mkdir } from 'fs/promises'
@@ -71,6 +71,7 @@ interface RouteOptimizationRequest {
 
 const OSRM_BASE_URL = 'https://router.project-osrm.org'
 const SAVED_ROUTES_FILE = join(app.getPath('userData'), 'saved-routes.json')
+const ROUTE_HISTORY_FILE = join(app.getPath('userData'), 'route-history.json')
 
 interface SavedRoute {
   id: string
@@ -95,6 +96,17 @@ interface SavedRoute {
   optimizedGeometry: [number, number][]
 }
 
+interface RouteHistoryEntry {
+  id: string
+  optimizedAt: string
+  warehouse: RouteLocation
+  locations: RouteLocation[]
+  optimizedRoute: string[]
+  optimizedDistance: number
+  optimizedDuration: number
+  originalDistance: number
+  optimizedGeometry: [number, number][]
+}
 async function readSavedRoutes(): Promise<SavedRoute[]> {
   try {
     const fileContent = await readFile(SAVED_ROUTES_FILE, 'utf-8')
@@ -115,6 +127,33 @@ async function writeSavedRoutes(routes: SavedRoute[]): Promise<void> {
   await writeFile(
     SAVED_ROUTES_FILE,
     JSON.stringify(routes, null, 2),
+    'utf-8'
+  )
+}
+
+async function readRouteHistory(): Promise<RouteHistoryEntry[]> {
+  try {
+    const fileContent = await readFile(ROUTE_HISTORY_FILE, 'utf-8')
+    const history = JSON.parse(fileContent) as RouteHistoryEntry[]
+
+    return Array.isArray(history) ? history : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return []
+    }
+
+    throw error
+  }
+}
+
+async function writeRouteHistory(
+  history: RouteHistoryEntry[]
+): Promise<void> {
+  await mkdir(dirname(ROUTE_HISTORY_FILE), { recursive: true })
+
+  await writeFile(
+    ROUTE_HISTORY_FILE,
+    JSON.stringify(history, null, 2),
     'utf-8'
   )
 }
@@ -786,7 +825,27 @@ app.whenReady().then(() => {
         name: 'Warehouse'
       }
 
-      return runCppOptimizer(selectedWarehouse, locations)
+      const result = await runCppOptimizer(selectedWarehouse, locations)
+
+const historyEntry: RouteHistoryEntry = {
+  id: randomUUID(),
+  optimizedAt: new Date().toISOString(),
+  warehouse: selectedWarehouse,
+  locations,
+  optimizedRoute: result.route,
+  optimizedDistance: result.distance,
+  optimizedDuration: result.duration,
+  originalDistance: result.originalDistance,
+  optimizedGeometry: result.geometry
+}
+
+const history = await readRouteHistory()
+
+history.unshift(historyEntry)
+
+await writeRouteHistory(history)
+
+return result
 
     }
 
@@ -871,9 +930,32 @@ app.whenReady().then(() => {
     }
   )
 
+  // Route History: list and delete
+  ipcMain.handle('route-history:list', async () => {
+    return readRouteHistory()
+  })
 
+  ipcMain.handle(
+    'route-history:delete',
+    async (_event, id: string) => {
+      if (typeof id !== 'string' || !id.trim()) {
+        throw new Error('Invalid route history ID.')
+      }
+
+      const history = await readRouteHistory()
+
+      const updatedHistory = history.filter(
+        (entry) => entry.id !== id
+      )
+
+      await writeRouteHistory(updatedHistory)
+
+      return updatedHistory
+    }
+  )
 
   createWindow()
+
 
 
 
