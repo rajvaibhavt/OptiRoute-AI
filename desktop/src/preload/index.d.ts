@@ -52,6 +52,23 @@ interface SavedRoute {
   optimizedGeometry: [number, number][]
 }
 
+interface RouteHistoryLocation {
+  name: string
+  x: number
+  y: number
+}
+
+interface RouteHistoryEntry {
+  id: string
+  optimizedAt: string
+  warehouse: RouteHistoryLocation
+  locations: RouteHistoryLocation[]
+  optimizedRoute: string[]
+  optimizedDistance: number
+  optimizedDuration: number
+  originalDistance: number
+  optimizedGeometry: [number, number][]
+}
 interface OptiRouteAPI {
   optimizeRoute(
     request: RouteOptimizationRequest
@@ -59,11 +76,15 @@ interface OptiRouteAPI {
 
   geocodeAddress(query: string): Promise<GeocodeResult[]>
 
-  getSavedRoutes(): Promise<SavedRoute[]>
+  getSavedRoutes(): Promise<SavedRoute[]>,
 
   saveRoute(route: SavedRoute): Promise<SavedRoute[]>
 
   deleteSavedRoute(id: string): Promise<SavedRoute[]>
+
+getRouteHistory(): Promise<RouteHistoryEntry[]>
+
+deleteRouteHistory(id: string): Promise<RouteHistoryEntry[]>
 
 }
 

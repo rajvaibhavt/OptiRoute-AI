@@ -1184,3 +1184,96 @@ button {
 .primary-button + .secondary-button {
   margin-left: 12px;
 }
+
+
+/* ==========================================
+   ROUTE HISTORY - LIGHT THEME
+========================================== */
+
+.history-page {
+  width: 100%;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.history-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(30, 41, 59, 0.03);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.history-card:hover {
+  border-color: #c7d2fe;
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.07);
+}
+
+.history-card-details {
+  flex: 1;
+  min-width: 220px;
+}
+
+.history-card-details h3 {
+  margin: 0 0 12px;
+  color: #172554;
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.history-card-details p {
+  margin: 7px 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.history-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-delete-button {
+  padding: 12px 18px;
+  color: #dc2626;
+  background: #ffffff;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s ease;
+}
+
+.history-delete-button:hover {
+  background: #fef2f2;
+}
+
+@media (max-width: 600px) {
+  .history-card {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 18px;
+  }
+
+  .history-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .history-card-actions button {
+    width: 100%;
+  }
+}

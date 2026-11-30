@@ -35,6 +35,9 @@ type SavedRoute = Awaited<
   ReturnType<typeof window.api.getSavedRoutes>
 >[number]
 
+type RouteHistoryEntry = Awaited<
+  ReturnType<typeof window.api.getRouteHistory>
+>[number]
 
 function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) {
@@ -86,6 +89,8 @@ function App(): React.JSX.Element {
 
   const [locations, setLocations] = useState<DeliveryLocation[]>([])
 const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
+const [routeHistory, setRouteHistory] = useState<RouteHistoryEntry[]>([])
+const [isLoadingHistory, setIsLoadingHistory] = useState(false)
 const [isSaveRouteModalOpen, setIsSaveRouteModalOpen] =
   useState(false)
 
@@ -96,6 +101,19 @@ const loadSavedRoutes = async (): Promise<void> => {
     setSavedRoutes(routes)
   } catch (error) {
     console.error('Failed to load saved routes:', error)
+  }
+}
+const loadRouteHistory = async (): Promise<void> => {
+  try {
+    setIsLoadingHistory(true)
+
+    const history = await window.api.getRouteHistory()
+
+    setRouteHistory(history)
+  } catch (error) {
+    console.error('Failed to load route history:', error)
+  } finally {
+    setIsLoadingHistory(false)
   }
 }
 useEffect(() => {
@@ -580,7 +598,7 @@ useEffect(() => {
       setOptimizedDuration(result.duration)
        setOriginalDistance(result.originalDistance / 1000)
       setOptimizedGeometry(result.geometry)
-
+         void loadRouteHistory()
     } catch (error) {
 
       setOptimizerError(
@@ -668,6 +686,49 @@ function loadSavedRoute(route: SavedRoute): void {
   setActivePage('Route Planner')
 }
  
+function loadHistoryRoute(entry: RouteHistoryEntry): void {
+  setWarehouse({
+    id: Date.now(),
+    name: entry.warehouse.name,
+    lat: entry.warehouse.y,
+    lng: entry.warehouse.x
+  })
+
+  setWarehouseQuery(entry.warehouse.name)
+
+  setLocations(
+    entry.locations.map((location, index) => ({
+      id: Date.now() + index + 1,
+      name: location.name,
+      address: location.name,
+      city: '',
+      x: location.x,
+      y: location.y,
+      lat: location.y,
+      lng: location.x
+    }))
+  )
+
+  setOptimizedRoute(entry.optimizedRoute)
+  setOptimizedDistance(entry.optimizedDistance / 1000)
+  setOptimizedDuration(entry.optimizedDuration)
+  setOriginalDistance(entry.originalDistance / 1000)
+  setOptimizedGeometry(entry.optimizedGeometry)
+
+  setIsSelectingWarehouse(false)
+  setSelectedWarehousePoint(null)
+  setOptimizerError('')
+  setActivePage('Route Planner')
+}
+
+async function deleteRouteHistoryEntry(id: string): Promise<void> {
+  try {
+    const updatedHistory = await window.api.deleteRouteHistory(id)
+    setRouteHistory(updatedHistory)
+  } catch (error) {
+    console.error('Failed to delete route history:', error)
+  }
+}
 async function deleteSavedRoute(routeId: string): Promise<void> {
   try {
     const updatedRoutes = await window.api.deleteSavedRoute(routeId)
@@ -740,7 +801,7 @@ const distanceSaved =
 
         <nav className="navigation">
 
-          {['Dashboard', 'Route Planner', 'Deliveries', 'Locations', 'Saved Routes'].map(
+          {['Dashboard', 'Route Planner', 'Deliveries', 'Locations', 'Saved Routes', 'Route History'].map(
 
             (page) => (
 
@@ -750,7 +811,12 @@ const distanceSaved =
 
                 className={`nav-item ${activePage === page ? 'active' : ''}`}
 
-                onClick={() => setActivePage(page)}
+                onClick={() => {
+  setActivePage(page)
+  if (page === 'Route History') {
+    void loadRouteHistory()
+  }
+}}
 
               >
 
@@ -1685,6 +1751,69 @@ const distanceSaved =
             </section>
 
           </>
+) : activePage === 'Route History' ? (
+  <>
+    <header className="topbar">
+      <div>
+        <p className="eyebrow">ROUTE MANAGEMENT</p>
+        <h1>Route History</h1>
+        <p>View your previously optimized delivery routes.</p>
+      </div>
+    </header>
+
+    <section className="route-section history-page">
+      <h2>Optimization History</h2>
+      <p>{routeHistory.length} routes recorded</p>
+
+      {isLoadingHistory ? (
+        <p>Loading route history...</p>
+      ) : routeHistory.length === 0 ? (
+        <div className="empty-state">
+          <h3>No route history yet</h3>
+          <p>Optimize a route to see it here.</p>
+        </div>
+      ) : (
+        <div className="history-list">
+          {routeHistory.map((entry) => (
+            <div className="history-card" key={entry.id}>
+              <div className="history-card-details">
+                <h3>{entry.warehouse.name}</h3>
+                <p>
+                  {new Date(entry.optimizedAt).toLocaleString()}
+                </p>
+                <p>Stops: {entry.locations.length}</p>
+                <p>
+                  Distance: {(entry.optimizedDistance / 1000).toFixed(2)} km
+                </p>
+                <p>
+                  Duration: {formatDuration(entry.optimizedDuration)}
+                </p>
+              </div>
+              <div className="history-card-actions">
+              <button
+                className="primary-button"
+                onClick={() => loadHistoryRoute(entry)}
+              >
+                Load Route
+              </button>
+
+              <button
+                className="history-delete-button"
+                onClick={() => {
+                  if (window.confirm('Delete this history record?')) {
+                    void deleteRouteHistoryEntry(entry.id)
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  </>
 
        
 ) : activePage === 'Saved Routes' ? (
