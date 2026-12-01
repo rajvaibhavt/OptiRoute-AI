@@ -69,6 +69,21 @@ interface RouteHistoryEntry {
   originalDistance: number
   optimizedGeometry: [number, number][]
 }
+
+type DeliveryStatus = 'Pending' | 'In Progress' | 'Completed'
+
+interface Delivery {
+  id: string
+  recipientName: string
+  phone: string
+  address: string
+  city: string
+  lat: number
+  lng: number
+  status: DeliveryStatus
+  createdAt: string
+  updatedAt: string
+}
 interface OptiRouteAPI {
   optimizeRoute(
     request: RouteOptimizationRequest
@@ -86,6 +101,14 @@ getRouteHistory(): Promise<RouteHistoryEntry[]>
 
 deleteRouteHistory(id: string): Promise<RouteHistoryEntry[]>
 
+ // Deliveries
+  getDeliveries(): Promise<Delivery[]>
+
+  addDelivery(delivery: Delivery): Promise<Delivery[]>
+
+  updateDelivery(delivery: Delivery): Promise<Delivery[]>
+
+  deleteDelivery(id: string): Promise<Delivery[]>
 }
 
 declare global {

@@ -8,6 +8,20 @@ interface RouteLocation {
   y: number
 }
 
+type DeliveryStatus = 'Pending' | 'In Progress' | 'Completed'
+
+interface Delivery {
+  id: string
+  recipientName: string
+  phone: string
+  address: string
+  city: string
+  lat: number
+  lng: number
+  status: DeliveryStatus
+  createdAt: string
+  updatedAt: string
+}
 interface RouteOptimizationRequest {
   warehouse: RouteLocation
   locations: RouteLocation[]
@@ -88,7 +102,19 @@ const api = {
   ipcRenderer.invoke('route-history:list') as Promise<RouteHistoryEntry[]>,
 
 deleteRouteHistory: (id: string): Promise<RouteHistoryEntry[]> =>
-  ipcRenderer.invoke('route-history:delete', id) as Promise<RouteHistoryEntry[]>
+  ipcRenderer.invoke('route-history:delete', id) as Promise<RouteHistoryEntry[]>,
+
+getDeliveries: (): Promise<Delivery[]> =>
+  ipcRenderer.invoke('deliveries:list'),
+
+addDelivery: (delivery: Delivery): Promise<Delivery[]> =>
+  ipcRenderer.invoke('deliveries:add', delivery),
+
+updateDelivery: (delivery: Delivery): Promise<Delivery[]> =>
+  ipcRenderer.invoke('deliveries:update', delivery),
+
+deleteDelivery: (id: string): Promise<Delivery[]> =>
+  ipcRenderer.invoke('deliveries:delete', id),
 
 }
 
