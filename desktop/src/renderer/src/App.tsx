@@ -1,4 +1,4 @@
-import { useState , useEffect } from 'react'
+import { useState , useEffect,useRef } from 'react'
 
 import './assets/main.css'
 
@@ -37,6 +37,10 @@ type SavedRoute = Awaited<
 
 type RouteHistoryEntry = Awaited<
   ReturnType<typeof window.api.getRouteHistory>
+>[number]
+
+type Delivery = Awaited<
+  ReturnType<typeof window.api.getDeliveries>
 >[number]
 
 function formatDuration(seconds: number): string {
@@ -90,6 +94,26 @@ function App(): React.JSX.Element {
   const [locations, setLocations] = useState<DeliveryLocation[]>([])
 const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
 const [routeHistory, setRouteHistory] = useState<RouteHistoryEntry[]>([])
+const [deliveries, setDeliveries] = useState<Delivery[]>([])
+const [editingDelivery, setEditingDelivery] = useState<Delivery | null>(null)
+const [isAddDeliveryOpen, setIsAddDeliveryOpen] = useState(false)
+const [newDeliveryName, setNewDeliveryName] = useState('')
+const [newDeliveryPhone, setNewDeliveryPhone] = useState('')
+const [newDeliveryAddress, setNewDeliveryAddress] = useState('')
+const [newDeliveryCity, setNewDeliveryCity] = useState('')
+const [newDeliveryCoordinates, setNewDeliveryCoordinates] = useState<{
+  lat: number
+  lng: number
+} | null>(null)
+const [isSearchingDeliveryAddress, setIsSearchingDeliveryAddress] = useState(false)
+const [deliveryAddressResults, setDeliveryAddressResults] = useState<GeocodeResult[]>([])
+const [deliveryAddressError, setDeliveryAddressError] = useState('')
+const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false)
+const [deliveryLoadError, setDeliveryLoadError] = useState('')
+const [deliverySearch, setDeliverySearch] = useState('')
+const [deliveryStatusFilter, setDeliveryStatusFilter] = useState('All')
+const [isDeliveryFilterOpen, setIsDeliveryFilterOpen] = useState(false)
+const deliveryFilterRef = useRef<HTMLDivElement | null>(null)
 const [isLoadingHistory, setIsLoadingHistory] = useState(false)
 const [isSaveRouteModalOpen, setIsSaveRouteModalOpen] =
   useState(false)
@@ -116,8 +140,87 @@ const loadRouteHistory = async (): Promise<void> => {
     setIsLoadingHistory(false)
   }
 }
+
+const loadDeliveries = async (): Promise<void> => {
+  try {
+    setIsLoadingDeliveries(true)
+    setDeliveryLoadError('')
+
+    const savedDeliveries = await window.api.getDeliveries()
+
+    setDeliveries(savedDeliveries)
+  } catch (error) {
+    setDeliveryLoadError(
+      error instanceof Error
+        ? error.message
+        : 'Failed to load deliveries.'
+    )
+  } finally {
+    setIsLoadingDeliveries(false)
+  }
+}
+const updateDeliveryRecord = async (delivery: Delivery): Promise<void> => {
+  try {
+    const updatedDeliveries = await window.api.updateDelivery(delivery)
+
+    setDeliveries(updatedDeliveries)
+    setEditingDelivery(null)
+
+    window.alert('Delivery updated successfully!')
+  } catch (error) {
+    window.alert(
+      error instanceof Error ? error.message : 'Failed to update delivery.'
+    )
+  }
+}
+
+const deleteDeliveryRecord = async (id: string): Promise<void> => {
+  const confirmed = window.confirm(
+    'Are you sure you want to delete this delivery? This action cannot be undone.'
+  )
+
+  if (!confirmed) return
+
+  try {
+    const updatedDeliveries = await window.api.deleteDelivery(id)
+
+    setDeliveries(updatedDeliveries)
+
+    if (editingDelivery?.id === id) {
+      setEditingDelivery(null)
+    }
+
+    window.alert('Delivery deleted successfully!')
+  } catch (error) {
+    window.alert(
+      error instanceof Error ? error.message : 'Failed to delete delivery.'
+    )
+  }
+}
+
+useEffect(() => {
+  function handleOutsideClick(event: PointerEvent): void {
+    if (
+      deliveryFilterRef.current &&
+      !deliveryFilterRef.current.contains(event.target as Node)
+    ) {
+      setIsDeliveryFilterOpen(false)
+    }
+  }
+
+  document.addEventListener('pointerdown', handleOutsideClick)
+
+  return () => {
+    document.removeEventListener('pointerdown', handleOutsideClick)
+  }
+}, [])
+
 useEffect(() => {
   void loadSavedRoutes()
+}, [])
+
+useEffect(() => {
+  void loadDeliveries()
 }, [])
 
   const [warehouseQuery, setWarehouseQuery] = useState('')
@@ -431,7 +534,92 @@ useEffect(() => {
 
   }
 
+async function searchNewDeliveryAddress() {
+  const query = newDeliveryAddress.trim()
 
+  if (!query) {
+    setDeliveryAddressError('Please enter a delivery address.')
+    return
+  }
+
+  setIsSearchingDeliveryAddress(true)
+  setDeliveryAddressError('')
+  setDeliveryAddressResults([])
+  setNewDeliveryCoordinates(null)
+
+  try {
+    const results = await window.api.geocodeAddress(query)
+
+    if (!results.length) {
+      setDeliveryAddressError('No matching address found.')
+      return
+    }
+
+    setDeliveryAddressResults(results)
+  } catch (error) {
+    console.error('Address search failed:', error)
+    setDeliveryAddressError('Unable to search this address. Please try again.')
+  } finally {
+    setIsSearchingDeliveryAddress(false)
+  }
+}
+
+
+async function createDeliveryRecord(): Promise<void> {
+  const recipientName = newDeliveryName.trim()
+  const phone = newDeliveryPhone.trim()
+  const address = newDeliveryAddress.trim()
+  const city = newDeliveryCity.trim()
+
+  if (!recipientName || !phone || !address) {
+    setDeliveryAddressError('Please fill in all required fields.')
+    return
+  }
+
+  if (!newDeliveryCoordinates) {
+    setDeliveryAddressError('Please search and select a delivery address first.')
+    return
+  }
+
+  if (!city) {
+    setDeliveryAddressError('The selected address does not have a city. Please choose another result.')
+    return
+  }
+
+  const now = new Date().toISOString()
+
+  const newDelivery: Delivery = {
+    id: crypto.randomUUID(),
+    recipientName,
+    phone,
+    address,
+    city,
+    lat: newDeliveryCoordinates.lat,
+    lng: newDeliveryCoordinates.lng,
+    status: 'Pending',
+    createdAt: now,
+    updatedAt: now
+  }
+
+  try {
+    const updatedDeliveries = await window.api.addDelivery(newDelivery)
+
+    setDeliveries(updatedDeliveries)
+    setIsAddDeliveryOpen(false)
+
+    setNewDeliveryName('')
+    setNewDeliveryPhone('')
+    setNewDeliveryAddress('')
+    setNewDeliveryCity('')
+    setNewDeliveryCoordinates(null)
+    setDeliveryAddressResults([])
+    setDeliveryAddressError('')
+  } catch (error) {
+    setDeliveryAddressError(
+      error instanceof Error ? error.message : 'Failed to save delivery.'
+    )
+  }
+}
 
   function addDelivery(result: GeocodeResult): void {
 
@@ -777,6 +965,34 @@ async function deleteSavedRoute(routeId: string): Promise<void> {
         ]
 
       : optimizedRoute
+
+      const filteredDeliveries = deliveries.filter((delivery) => {
+  const searchTerm = deliverySearch.toLowerCase().trim()
+
+  const matchesSearch =
+    delivery.recipientName.toLowerCase().includes(searchTerm) ||
+    delivery.phone.includes(searchTerm) ||
+    delivery.address.toLowerCase().includes(searchTerm) ||
+    delivery.city.toLowerCase().includes(searchTerm)
+
+  const matchesStatus =
+    deliveryStatusFilter === 'All' ||
+    delivery.status === deliveryStatusFilter
+
+  return matchesSearch && matchesStatus
+})
+
+const pendingDeliveries = deliveries.filter(
+  (delivery) => delivery.status === 'Pending'
+).length
+
+const inProgressDeliveries = deliveries.filter(
+  (delivery) => delivery.status === 'In Progress'
+).length
+
+const completedDeliveries = deliveries.filter(
+  (delivery) => delivery.status === 'Completed'
+).length
 
 const distanceSaved =
   originalDistance !== null && optimizedDistance !== null
@@ -1480,6 +1696,9 @@ const distanceSaved =
 
                     </button>
 
+                   
+
+ 
                     <button
 
                       className="secondary-button"
@@ -1903,6 +2122,317 @@ const distanceSaved =
       )}
     </section>
   </>
+) : activePage === 'Deliveries' ? (
+  <>
+    <header className="topbar">
+      <div>
+        <p className="eyebrow">DELIVERY MANAGEMENT</p>
+        <h1>Deliveries</h1>
+        <p>Manage and track all your delivery records.</p>
+      </div>
+    </header>
+
+    <section className="stats-grid deliveries-stats-grid">
+      <div className="stat-card">
+        <p>Total Deliveries</p>
+        <h3>{deliveries.length}</h3>
+      </div>
+
+      <div className="stat-card">
+        <p>Pending</p>
+        <h3>{pendingDeliveries}</h3>
+      </div>
+
+      <div className="stat-card">
+        <p>In Progress</p>
+        <h3>{inProgressDeliveries}</h3>
+      </div>
+
+      <div className="stat-card">
+        <p>Completed</p>
+        <h3>{completedDeliveries}</h3>
+      </div>
+    </section>
+
+    <section className="route-section">
+      <div className="section-heading">
+        <div>
+          <h2>All Deliveries</h2>
+          <p>Search and filter your delivery records.</p>
+        </div>
+         <button
+  className="primary-button"
+  onClick={() => {
+    setIsAddDeliveryOpen(true)
+  }}
+>
+  + Add Delivery
+</button>
+
+      </div>
+
+
+{editingDelivery && (
+  <div className="delivery-edit-form">
+    <div className="delivery-edit-header">
+      <div>
+        <h2>Edit Delivery</h2>
+        <p>Update recipient information</p>
+      </div>
+    </div>
+
+    <div className="delivery-edit-fields">
+      <label>
+        Recipient Name
+        <input
+          type="text"
+          value={editingDelivery.recipientName}
+          onChange={(event) =>
+            setEditingDelivery({
+              ...editingDelivery,
+              recipientName: event.target.value
+            })
+          }
+        />
+      </label>
+
+      <label>
+        Phone Number
+        <input
+          type="tel"
+          value={editingDelivery.phone}
+          onChange={(event) =>
+            setEditingDelivery({
+              ...editingDelivery,
+              phone: event.target.value
+            })
+          }
+        />
+      </label>
+    </div>
+
+    <div className="delivery-edit-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => setEditingDelivery(null)}
+      >
+        Cancel
+      </button>
+
+      <button
+        type="button"
+        className="primary-button"
+        onClick={() => void updateDeliveryRecord(editingDelivery)}
+      >
+        Save Changes
+      </button>
+    </div>
+  </div>
+)}
+
+{isAddDeliveryOpen && (
+  <div className="route-section">
+    <h2>Add New Delivery</h2>
+    <p>Enter recipient details and search for the delivery address.</p>
+
+    <div className="location-form">
+      <label>
+        Recipient Name
+        <input
+          type="text"
+          placeholder="Enter recipient name"
+          value={newDeliveryName}
+          onChange={(event) => setNewDeliveryName(event.target.value)}
+        />
+      </label>
+
+      <label>
+        Phone Number
+        <input
+          type="tel"
+          placeholder="Enter phone number"
+          value={newDeliveryPhone}
+          onChange={(event) => setNewDeliveryPhone(event.target.value)}
+        />
+      </label>
+    </div>
+
+    <div className="location-form">
+      <label>
+        Delivery Address
+        <input
+          type="text"
+          placeholder="Enter delivery address, city or postal code"
+          value={newDeliveryAddress}
+          onChange={(event) => {
+            setNewDeliveryAddress(event.target.value)
+            setNewDeliveryCoordinates(null)
+            setDeliveryAddressResults([])
+            setDeliveryAddressError('')
+          }}
+        />
+      </label>
+
+      <button
+        className="primary-button"
+        type="button"
+        onClick={() => void searchNewDeliveryAddress()}
+        disabled={isSearchingDeliveryAddress}
+      >
+        {isSearchingDeliveryAddress ? 'Searching...' : 'Find Address'}
+      </button>
+    </div>
+
+    {deliveryAddressError && (
+      <p className="optimizer-error">{deliveryAddressError}</p>
+    )}
+
+    {deliveryAddressResults.length > 0 && (
+      <div className="location-list">
+        {deliveryAddressResults.map((result) => (
+          <div className="location-item" key={result.placeId}>
+            <div className="location-details">
+              <h3>{result.displayName}</h3>
+              <p>
+                Coordinates: {result.lat.toFixed(6)}, {result.lng.toFixed(6)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => {
+                setNewDeliveryAddress(result.displayName)
+                setNewDeliveryCity(result.city)
+                setNewDeliveryCoordinates({
+                  lat: result.lat,
+                  lng: result.lng
+                })
+                setDeliveryAddressResults([])
+                setDeliveryAddressError('')
+              }}
+            >
+              Select Address
+            </button>
+          </div>
+        ))}
+      </div>
+    )}
+
+    <button
+      type="button"
+      className="primary-button"
+      onClick={() => void createDeliveryRecord()}
+    >
+      Save Delivery
+    </button>
+
+    <button
+      type="button"
+      className="secondary-button"
+      onClick={() => setIsAddDeliveryOpen(false)}
+    >
+      Cancel
+    </button>
+  </div>
+)}
+
+<div className="delivery-controls">
+      <input
+       className="delivery-search-input"
+        type="text"
+        placeholder="Search by recipient, phone or address..."
+        value={deliverySearch}
+        onChange={(event) => setDeliverySearch(event.target.value)}
+      />
+
+     <div className="delivery-filter-wrapper" ref={deliveryFilterRef}>
+  <button
+    type="button"
+    className={`delivery-filter-trigger ${isDeliveryFilterOpen ? 'open' : ''}`}
+    onClick={() => setIsDeliveryFilterOpen((previous) => !previous)}
+    aria-expanded={isDeliveryFilterOpen}
+  >
+    <span>{deliveryStatusFilter === 'All' ? 'All Statuses' : deliveryStatusFilter}</span>
+    <span className="delivery-filter-arrow">⌄</span>
+  </button>
+
+  {isDeliveryFilterOpen && (
+    <div className="delivery-filter-menu">
+      {['All', 'Pending', 'In Progress', 'Completed'].map((status) => (
+        <button
+          type="button"
+          key={status}
+          className={`delivery-filter-option ${
+            deliveryStatusFilter === status ? 'selected' : ''
+          }`}
+          onClick={() => {
+            setDeliveryStatusFilter(status)
+            setIsDeliveryFilterOpen(false)
+          }}
+        >
+          <span>{status === 'All' ? 'All Statuses' : status}</span>
+          {deliveryStatusFilter === status && <span>✓</span>}
+        </button>
+      ))}
+    </div>
+    
+    )}
+</div>
+</div>
+  
+
+      {isLoadingDeliveries ? (
+        <p>Loading deliveries...</p>
+      ) : deliveryLoadError ? (
+        <p className="optimizer-error">{deliveryLoadError}</p>
+      ) : filteredDeliveries.length === 0 ? (
+        
+<div className="empty-state">
+  <h3>No deliveries found</h3>
+  <p>Your delivery records will appear here.</p>
+</div>
+) : (
+  <div className="delivery-list">
+    {filteredDeliveries.map((delivery) => (
+      <div className="delivery-card" key={delivery.id}>
+        <div className="delivery-card-details">
+          <h3>{delivery.recipientName}</h3>
+          <p>{delivery.phone}</p>
+          <p>{delivery.address}, {delivery.city}</p>
+        </div>
+
+        <span
+          className={`delivery-status-badge ${delivery.status
+            .toLowerCase()
+            .replace(' ', '-')}`}
+        >
+          {delivery.status}
+        </span>
+        <button
+  type="button"
+  className="secondary-button"
+  onClick={() => setEditingDelivery(delivery)}
+>
+  Edit
+</button>
+<button
+  type="button"
+  className="danger-button"
+  onClick={() => void deleteDeliveryRecord(delivery.id)}
+>
+  Delete
+</button>
+      </div>
+    ))}
+  </div>
+)}
+</section>
+</>
+
+        
+
 ) : (
   <header className="topbar">
     <div>

@@ -72,7 +72,7 @@ interface RouteOptimizationRequest {
 const OSRM_BASE_URL = 'https://router.project-osrm.org'
 const SAVED_ROUTES_FILE = join(app.getPath('userData'), 'saved-routes.json')
 const ROUTE_HISTORY_FILE = join(app.getPath('userData'), 'route-history.json')
-
+const DELIVERIES_FILE = join(app.getPath('userData'), 'deliveries.json')
 interface SavedRoute {
   id: string
   name: string
@@ -107,6 +107,20 @@ interface RouteHistoryEntry {
   originalDistance: number
   optimizedGeometry: [number, number][]
 }
+
+interface Delivery {
+  id: string
+  recipientName: string
+  phone: string
+  address: string
+  city: string
+  lat: number
+  lng: number
+  status: 'Pending' | 'In Progress' | 'Completed'
+  createdAt: string
+  updatedAt: string
+}
+
 async function readSavedRoutes(): Promise<SavedRoute[]> {
   try {
     const fileContent = await readFile(SAVED_ROUTES_FILE, 'utf-8')
@@ -158,7 +172,30 @@ async function writeRouteHistory(
   )
 }
 
+async function readDeliveries(): Promise<Delivery[]> {
+  try {
+    const fileContent = await readFile(DELIVERIES_FILE, 'utf-8')
+    const deliveries = JSON.parse(fileContent) as Delivery[]
 
+    return Array.isArray(deliveries) ? deliveries : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return []
+    }
+
+    throw error
+  }
+}
+
+async function writeDeliveries(deliveries: Delivery[]): Promise<void> {
+  await mkdir(dirname(DELIVERIES_FILE), { recursive: true })
+
+  await writeFile(
+    DELIVERIES_FILE,
+    JSON.stringify(deliveries, null, 2),
+    'utf-8'
+  )
+}
 
 
 // --------------------------------------------------
@@ -953,6 +990,104 @@ return result
       return updatedHistory
     }
   )
+
+  // --------------------------------------------------
+// Deliveries: list, add, update, and delete
+// --------------------------------------------------
+
+ipcMain.handle('deliveries:list', async () => {
+  return readDeliveries()
+})
+
+ipcMain.handle('deliveries:add', async (_event, delivery: Delivery) => {
+  if (
+    !delivery ||
+    typeof delivery.id !== 'string' ||
+    typeof delivery.recipientName !== 'string' ||
+    !delivery.recipientName.trim() ||
+    typeof delivery.phone !== 'string' ||
+    typeof delivery.address !== 'string' ||
+    !delivery.address.trim() ||
+    typeof delivery.city !== 'string' ||
+    typeof delivery.lat !== 'number' ||
+    !Number.isFinite(delivery.lat) ||
+    delivery.lat < -90 ||
+    delivery.lat > 90 ||
+    typeof delivery.lng !== 'number' ||
+    !Number.isFinite(delivery.lng) ||
+    delivery.lng < -180 ||
+    delivery.lng > 180
+  ) {
+    throw new Error('Invalid delivery data.')
+  }
+
+  const deliveries = await readDeliveries()
+
+  if (deliveries.some((item) => item.id === delivery.id)) {
+    throw new Error('A delivery with this ID already exists.')
+  }
+
+  deliveries.unshift(delivery)
+  await writeDeliveries(deliveries)
+
+  return deliveries
+})
+
+ipcMain.handle(
+  'deliveries:update',
+  async (_event, delivery: Delivery) => {
+    if (
+      !delivery ||
+      typeof delivery.id !== 'string' ||
+      typeof delivery.recipientName !== 'string' ||
+      !delivery.recipientName.trim() ||
+      typeof delivery.phone !== 'string' ||
+      typeof delivery.address !== 'string' ||
+      !delivery.address.trim() ||
+      typeof delivery.city !== 'string' ||
+      typeof delivery.lat !== 'number' ||
+      !Number.isFinite(delivery.lat) ||
+      delivery.lat < -90 ||
+      delivery.lat > 90 ||
+      typeof delivery.lng !== 'number' ||
+      !Number.isFinite(delivery.lng) ||
+      delivery.lng < -180 ||
+      delivery.lng > 180 ||
+      !['Pending', 'In Progress', 'Completed'].includes(delivery.status)
+    ) {
+      throw new Error('Invalid delivery data.')
+    }
+
+    const deliveries = await readDeliveries()
+    const index = deliveries.findIndex((item) => item.id === delivery.id)
+
+    if (index === -1) {
+      throw new Error('Delivery not found.')
+    }
+
+    deliveries[index] = {
+      ...delivery,
+      updatedAt: new Date().toISOString()
+    }
+
+    await writeDeliveries(deliveries)
+
+    return deliveries
+  }
+)
+
+ipcMain.handle('deliveries:delete', async (_event, id: string) => {
+  if (typeof id !== 'string' || !id.trim()) {
+    throw new Error('Invalid delivery ID.')
+  }
+
+  const deliveries = await readDeliveries()
+  const updatedDeliveries = deliveries.filter((item) => item.id !== id)
+
+  await writeDeliveries(updatedDeliveries)
+
+  return updatedDeliveries
+})
 
   createWindow()
 
